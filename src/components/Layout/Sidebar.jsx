@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import {
     Home, Compass, Shield, Activity, Cloud, Database,
     Settings, ChevronDown, ChevronRight, FileText,
@@ -8,8 +8,17 @@ import {
 } from 'lucide-react';
 
 import clsx from 'clsx';
+import { ALERT_READ_STATE_EVENT, fetchSidebarAlertCounts } from '../../api/notifications';
 
-export const Sidebar = ({ activeView, onViewChange, menuStructure = [], isCollapsed, onToggleCollapse }) => {
+function formatAlertCount(count) {
+    if (count > 99) {
+        return '99+';
+    }
+
+    return String(count);
+}
+
+export const Sidebar = ({ activeView, onViewChange, menuStructure = [], moduleId, activeTimeRange, isCollapsed, onToggleCollapse }) => {
     // Track expanded categories - dynamically initialize based on menuStructure
     const [expanded, setExpanded] = useState(() => {
         const initial = {};
@@ -19,6 +28,53 @@ export const Sidebar = ({ activeView, onViewChange, menuStructure = [], isCollap
         });
         return initial;
     });
+    const [alertCounts, setAlertCounts] = useState({});
+
+    const sidebarViewIds = useMemo(
+        () => menuStructure.flatMap((group) => (group.items || []).map((item) => item.id)),
+        [menuStructure]
+    );
+
+    const loadAlertCounts = useCallback(async (isActive = () => true) => {
+        fetchSidebarAlertCounts({
+            timeRange: activeTimeRange,
+            moduleId,
+            viewIds: sidebarViewIds
+        })
+            .then((counts) => {
+                if (!cancelled) {
+                    setAlertCounts(counts);
+                }
+            })
+            .catch(() => {
+                if (isActive()) {
+                    setAlertCounts({});
+                }
+            });
+    }, [activeTimeRange, moduleId, sidebarViewIds]);
+
+    useEffect(() => {
+        let cancelled = false;
+        const isActive = () => !cancelled;
+
+        loadAlertCounts(isActive);
+
+        return () => {
+            cancelled = true;
+        };
+    }, [loadAlertCounts]);
+
+    useEffect(() => {
+        const handleReadStateChange = () => {
+            loadAlertCounts();
+        };
+
+        window.addEventListener(ALERT_READ_STATE_EVENT, handleReadStateChange);
+
+        return () => {
+            window.removeEventListener(ALERT_READ_STATE_EVENT, handleReadStateChange);
+        };
+    }, [loadAlertCounts]);
 
     const toggle = (cat) => {
         setExpanded(prev => ({ ...prev, [cat]: !prev[cat] }));
@@ -76,45 +132,63 @@ export const Sidebar = ({ activeView, onViewChange, menuStructure = [], isCollap
 
                         {/* Items */}
                         <div className="flex flex-col">
-                            {group.items.map(item => (
-                                <button
-                                    key={item.id}
-                                    onClick={() => onViewChange && onViewChange(item.id)}
-                                    title={isCollapsed ? item.label : undefined}
-                                    className={clsx(
-                                        "relative flex items-center transition-colors duration-150 outline-none group/item",
-                                        isCollapsed
-                                            ? "justify-center w-full py-3 hover:bg-gray-100 dark:hover:bg-gray-800"
-                                            : "justify-start px-6 py-2.5 hover:bg-gray-100 dark:hover:bg-gray-800", // Increased padding for admin feel
-                                        activeView === item.id
-                                            ? "text-blue-700 dark:text-blue-400 bg-blue-50/50 dark:bg-blue-900/10"
-                                            : "text-gray-600 dark:text-gray-300"
-                                    )}
-                                >
-                                    {/* Active Indicator Line (Left) - The defining Admin Console feature */}
-                                    {activeView === item.id && (
-                                        <div className="absolute left-0 top-0 bottom-0 w-[4px] bg-blue-600 dark:bg-blue-500" />
-                                    )}
+                            {group.items.map(item => {
+                                const count = alertCounts[item.id] || 0;
 
-                                    <item.icon
-                                        size={isCollapsed ? 20 : 18}
+                                return (
+                                    <button
+                                        key={item.id}
+                                        onClick={() => onViewChange && onViewChange(item.id)}
+                                        title={isCollapsed ? item.label : undefined}
                                         className={clsx(
-                                            "shrink-0",
-                                            !isCollapsed && "mr-3",
-                                            activeView === item.id ? "text-blue-600 dark:text-blue-400" : "text-gray-400 dark:text-gray-500 group-hover/item:text-gray-600 dark:group-hover/item:text-gray-300"
+                                            "relative flex items-center transition-colors duration-150 outline-none group/item",
+                                            isCollapsed
+                                                ? "justify-center w-full py-3 hover:bg-gray-100 dark:hover:bg-gray-800"
+                                                : "justify-start px-6 py-2.5 hover:bg-gray-100 dark:hover:bg-gray-800", // Increased padding for admin feel
+                                            activeView === item.id
+                                                ? "text-blue-700 dark:text-blue-400 bg-blue-50/50 dark:bg-blue-900/10"
+                                                : "text-gray-600 dark:text-gray-300"
                                         )}
-                                    />
+                                    >
+                                        {/* Active Indicator Line (Left) - The defining Admin Console feature */}
+                                        {activeView === item.id && (
+                                            <div className="absolute left-0 top-0 bottom-0 w-[4px] bg-blue-600 dark:bg-blue-500" />
+                                        )}
 
-                                    {!isCollapsed && (
-                                        <span className={clsx(
-                                            "font-medium truncate",
-                                            activeView === item.id ? "text-blue-800 dark:text-blue-100" : ""
-                                        )}>
-                                            {item.label}
-                                        </span>
-                                    )}
-                                </button>
-                            ))}
+                                        <item.icon
+                                            size={isCollapsed ? 20 : 18}
+                                            className={clsx(
+                                                "shrink-0",
+                                                !isCollapsed && "mr-3",
+                                                activeView === item.id ? "text-blue-600 dark:text-blue-400" : "text-gray-400 dark:text-gray-500 group-hover/item:text-gray-600 dark:group-hover/item:text-gray-300"
+                                            )}
+                                        />
+
+                                        {!isCollapsed && (
+                                            <>
+                                                <span className={clsx(
+                                                    "font-medium truncate",
+                                                    activeView === item.id ? "text-blue-800 dark:text-blue-100" : ""
+                                                )}>
+                                                    {item.label}
+                                                </span>
+
+                                                {count > 0 && (
+                                                    <span className="ml-auto inline-flex min-w-[1.5rem] items-center justify-center rounded-full bg-red-500 px-1.5 py-0.5 text-[11px] font-semibold leading-none text-white shadow-sm">
+                                                        {formatAlertCount(count)}
+                                                    </span>
+                                                )}
+                                            </>
+                                        )}
+
+                                        {isCollapsed && count > 0 && (
+                                            <span className="absolute right-2 top-2 inline-flex min-w-[1rem] items-center justify-center rounded-full bg-red-500 px-1 text-[10px] font-semibold leading-none text-white shadow-sm">
+                                                {formatAlertCount(count)}
+                                            </span>
+                                        )}
+                                    </button>
+                                );
+                            })}
                         </div>
                     </div>
                 ))}

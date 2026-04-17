@@ -5,21 +5,56 @@ import { Login } from './components/Auth/Login';
 import { TeamSelector } from './components/Onboarding/TeamSelector';
 import { Tenants } from './components/Pages/Tenants';
 import { IndexOverview } from './components/Dashboard/IndexOverview';
-
-import {
-    ShieldAlert, LayoutDashboard, Search, FileText,
-    Activity, Monitor, Network, Lock, Zap, Server, LogOut
-} from 'lucide-react';
+import { LogOut } from 'lucide-react';
 
 import { MODULE_CONFIG } from './config/moduleConfig';
-import { buildIdsDiscoverUrl, getIdsOpenSearchView } from './config/opensearchViews';
+import { buildModuleOpenSearchUrl, getModuleDataViewTitles, getModuleOpenSearchView } from './config/opensearchViews';
 import { findDataViewId } from './api/opensearchDashboards';
+import { clearKeycloakSession, initializeKeycloakSession, logoutFromKeycloak, startKeycloakLogin } from './auth/keycloak';
+
+const DEFAULT_ROUTE_PATH = '/select';
+const MODULE_ROUTE_PATHS = {
+    siem: '/siem',
+    ids: '/ids',
+    edr: '/edr',
+    unified: '/unifild'
+};
+
+const APP_ROUTE_CONFIG = {
+    '/': { appState: 'team-select', canonicalPath: DEFAULT_ROUTE_PATH },
+    '/select': { appState: 'team-select', canonicalPath: '/select' },
+    '/siem': { appState: 'dashboard', moduleId: 'siem', canonicalPath: '/siem' },
+    '/ids': { appState: 'dashboard', moduleId: 'ids', canonicalPath: '/ids' },
+    '/edr': { appState: 'dashboard', moduleId: 'edr', canonicalPath: '/edr' },
+    '/unifild': { appState: 'dashboard', moduleId: 'unified', canonicalPath: '/unifild' },
+    '/unified': { appState: 'dashboard', moduleId: 'unified', canonicalPath: '/unifild' }
+};
+
+function normalizePathname(pathname = '/') {
+    const normalizedPath = pathname.replace(/\/+$/, '');
+    return normalizedPath || '/';
+}
+
+function getRouteConfig(pathname) {
+    return APP_ROUTE_CONFIG[normalizePathname(pathname)] || APP_ROUTE_CONFIG['/'];
+}
+
+function getModuleRoutePath(moduleId) {
+    return MODULE_ROUTE_PATHS[moduleId] || DEFAULT_ROUTE_PATH;
+}
 
 function App() {
     const [appState, setAppState] = useState('login'); // 'login' | 'team-select' | 'dashboard'
     const [activeModuleId, setActiveModuleId] = useState('siem');
     // activeView is now local to the module, assume default to start
-    const [activeView, setActiveView] = useState('overview');
+    const [activeView, setActiveView] = useState(MODULE_CONFIG.siem?.defaultView || 'home');
+    const [currentPath, setCurrentPath] = useState(() => {
+        if (typeof window === 'undefined') {
+            return DEFAULT_ROUTE_PATH;
+        }
+
+        return normalizePathname(window.location.pathname);
+    });
 
     // Theme State (Default to Dark)
     const [isDarkMode, setIsDarkMode] = useState(true);
@@ -42,55 +77,214 @@ function App() {
         }
     }, [isDarkMode]);
 
+    const [timeRange, setTimeRange] = useState('24h');
+    const [searchQuery, setSearchQuery] = useState('');
+    const [alertFocus, setAlertFocus] = useState(null);
+    const [user, setUser] = useState(null);
+    const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
+    const [isLogoutDialogOpen, setIsLogoutDialogOpen] = useState(false);
+    const [activeDataViewId, setActiveDataViewId] = useState('');
+    const [authStatus, setAuthStatus] = useState('loading');
+    const [authError, setAuthError] = useState('');
+    const skipNextRouteStateSyncRef = React.useRef(false);
+    const pageShellStyle = isDarkMode
+        ? { background: 'rgba(15, 23, 42, 0.55)' }
+        : { background: 'linear-gradient(180deg, rgba(255,255,255,0.84) 0%, rgba(248,250,252,0.94) 100%)' };
+    const moduleOpenSearchView = getModuleOpenSearchView(activeModuleId, activeView);
+    const activeAlertFocus = alertFocus?.moduleId === activeModuleId && alertFocus?.viewId === activeView ? alertFocus : null;
+    const isAlertFocusedView = Boolean(activeAlertFocus?.query);
+    const isDiscoverLikeView = Boolean((moduleOpenSearchView && !moduleOpenSearchView.dashboardId && moduleOpenSearchView.app !== 'maps') || isAlertFocusedView);
+    const activeRouteConfig = React.useMemo(() => getRouteConfig(currentPath), [currentPath]);
+    const iframeClassName = isAlertFocusedView
+        ? 'absolute left-0 -top-[110px] w-full h-[calc(100%+110px)] border-0 block opacity-100 transition-opacity duration-500 bg-white'
+        : isDiscoverLikeView
+            ? 'absolute inset-0 w-full h-full border-0 block opacity-100 transition-opacity duration-500 bg-white'
+            : 'absolute w-[calc(100%+20px)] h-[calc(100%+80px)] -top-[100px] -left-[10px] border-0 block opacity-100 transition-opacity duration-500';
+
+    const syncBrowserPath = React.useCallback((nextPath, options = {}) => {
+        if (typeof window === 'undefined') {
+            return;
+        }
+
+        const { replace = false, stateDriven = false } = options;
+        const normalizedPath = normalizePathname(nextPath);
+
+        if (window.location.pathname !== normalizedPath) {
+            if (stateDriven) {
+                skipNextRouteStateSyncRef.current = true;
+            }
+
+            window.history[replace ? 'replaceState' : 'pushState']({}, document.title, normalizedPath);
+        }
+
+        setCurrentPath(normalizedPath);
+    }, []);
+
     React.useEffect(() => {
         let cancelled = false;
+        const dataViewTitles = activeAlertFocus?.dataViewTitles?.length
+            ? activeAlertFocus.dataViewTitles
+            : getModuleDataViewTitles(activeModuleId);
 
-        if (activeModuleId !== 'ids') {
+        if (!dataViewTitles.length) {
+            setActiveDataViewId('');
             return undefined;
         }
 
-        findDataViewId('logs-*')
+        findDataViewId(dataViewTitles)
             .then((dataViewId) => {
                 if (!cancelled) {
-                    setLogsDataViewId(dataViewId);
+                    setActiveDataViewId(dataViewId);
                 }
             })
             .catch(() => {
                 if (!cancelled) {
-                    setLogsDataViewId('');
+                    setActiveDataViewId('');
                 }
             });
 
         return () => {
             cancelled = true;
         };
-    }, [activeModuleId]);
+    }, [activeModuleId, activeAlertFocus]);
 
-    const [timeRange, setTimeRange] = useState('24h');
-    const [searchQuery, setSearchQuery] = useState('');
-    const [user, setUser] = useState(null);
-    const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
-    const [isLogoutDialogOpen, setIsLogoutDialogOpen] = useState(false);
-    const [logsDataViewId, setLogsDataViewId] = useState('');
-    const pageShellStyle = isDarkMode
-        ? { background: 'rgba(15, 23, 42, 0.55)' }
-        : { background: 'linear-gradient(180deg, rgba(255,255,255,0.84) 0%, rgba(248,250,252,0.94) 100%)' };
-    const idsOpenSearchView = activeModuleId === 'ids' ? getIdsOpenSearchView(activeView) : null;
+    React.useEffect(() => {
+        const handlePopState = () => {
+            setCurrentPath(normalizePathname(window.location.pathname));
+        };
+
+        window.addEventListener('popstate', handlePopState);
+
+        return () => {
+            window.removeEventListener('popstate', handlePopState);
+        };
+    }, []);
+
+    React.useEffect(() => {
+        if (activeRouteConfig.canonicalPath !== currentPath) {
+            syncBrowserPath(activeRouteConfig.canonicalPath, { replace: true });
+        }
+    }, [activeRouteConfig.canonicalPath, currentPath, syncBrowserPath]);
+
+    React.useEffect(() => {
+        let cancelled = false;
+
+        initializeKeycloakSession()
+            .then((session) => {
+                if (cancelled) {
+                    return;
+                }
+
+                if (session?.user) {
+                    setUser(session.user.displayName || session.user.username || 'admin');
+                    setAuthStatus('authenticated');
+                    setAuthError('');
+                    return;
+                }
+
+                setAppState('login');
+                setAuthStatus('unauthenticated');
+            })
+            .catch((error) => {
+                if (cancelled) {
+                    return;
+                }
+
+                clearKeycloakSession();
+                setAppState('login');
+                setAuthStatus('unauthenticated');
+                setAuthError(error.message || 'Keycloak authentication failed.');
+            });
+
+        return () => {
+            cancelled = true;
+        };
+    }, []);
+
+    React.useEffect(() => {
+        if (authStatus !== 'authenticated') {
+            return;
+        }
+
+        if (skipNextRouteStateSyncRef.current) {
+            skipNextRouteStateSyncRef.current = false;
+            return;
+        }
+
+        if (activeRouteConfig.appState === 'team-select') {
+            setAlertFocus(null);
+            setSearchQuery('');
+            setAppState('team-select');
+            return;
+        }
+
+        const nextModuleId = activeRouteConfig.moduleId || 'siem';
+
+        setAlertFocus(null);
+        setSearchQuery('');
+        setAppState('dashboard');
+        setActiveModuleId(nextModuleId);
+        setActiveView(MODULE_CONFIG[nextModuleId]?.defaultView || 'home');
+    }, [activeRouteConfig.appState, activeRouteConfig.moduleId, authStatus]);
+
+    React.useEffect(() => {
+        if (authStatus !== 'authenticated' || appState === 'login') {
+            return;
+        }
+
+        const expectedPath = appState === 'team-select'
+            ? DEFAULT_ROUTE_PATH
+            : getModuleRoutePath(activeModuleId);
+
+        if (expectedPath !== currentPath) {
+            syncBrowserPath(expectedPath, { stateDriven: true });
+        }
+    }, [activeModuleId, appState, authStatus, currentPath, syncBrowserPath]);
 
     // Get current module config
     const activeModuleConfig = MODULE_CONFIG[activeModuleId] || MODULE_CONFIG.siem;
 
-    const handleLogout = () => {
-        // Clear Browser Storage and Sessions
-        localStorage.clear();
-        sessionStorage.clear();
-        
-        // Reset App State
-        setAppState('login');
-        setUser(null);
-        setActiveModuleId('siem');
+    const clearAlertFocus = () => {
+        setAlertFocus(null);
+    };
+
+    const handleAlertNavigate = (alert) => {
+        if (!alert) {
+            return;
+        }
+
         setSearchQuery('');
+        setAlertFocus({
+            moduleId: alert.moduleId,
+            viewId: alert.viewId,
+            query: alert.focusQuery || '',
+            columns: alert.focusColumns || [],
+            sortField: alert.focusSortField || '',
+            dataViewTitles: alert.focusDataViewTitles || []
+        });
+
+        if (alert.moduleId && alert.moduleId !== activeModuleId) {
+            setActiveModuleId(alert.moduleId);
+        }
+
+        if (alert.viewId) {
+            setActiveView(alert.viewId);
+        }
+    };
+
+    const handleLogout = () => {
         setIsLogoutDialogOpen(false);
+        setUser(null);
+        setAlertFocus(null);
+        setSearchQuery('');
+        setAppState('login');
+        setAuthStatus('unauthenticated');
+
+        try {
+            logoutFromKeycloak();
+        } catch (_error) {
+            clearKeycloakSession();
+        }
     };
 
     // Construct iframe URL for OpenSearch views
@@ -102,14 +296,16 @@ function App() {
         // Pass theme param to OpenSearch Dashboards
         const themeParam = isDarkMode ? 'dark' : 'light';
 
-        if (activeModuleId === 'ids' && idsOpenSearchView) {
-            return buildIdsDiscoverUrl({
+        if (moduleOpenSearchView) {
+            return buildModuleOpenSearchUrl({
+                moduleId: activeModuleId,
                 baseUrl,
                 theme: themeParam,
                 timeRange,
                 searchQuery,
-                dataViewId: logsDataViewId,
-                viewId: activeView
+                dataViewId: activeDataViewId,
+                viewId: activeView,
+                alertFocus: activeAlertFocus
             });
         }
 
@@ -142,26 +338,40 @@ function App() {
     // --- Authentication Flow ---
     if (appState === 'login') {
         return (
-            <Login onLoginSuccess={(username) => {
-                setUser(username);
-                setAppState('team-select');
-            }} />
+            <Login
+                error={authError}
+                isAuthenticating={authStatus === 'loading' || authStatus === 'redirecting'}
+                onStartLogin={async () => {
+                    if (authStatus === 'redirecting') {
+                        return;
+                    }
+
+                    try {
+                        setAuthError('');
+                        setAuthStatus('redirecting');
+                        await startKeycloakLogin();
+                    } catch (error) {
+                        setAuthStatus('unauthenticated');
+                        setAuthError(error.message || 'Keycloak redirect failed.');
+                    }
+                }}
+            />
         );
     }
 
-    // --- Team Selection Flow ---
     if (appState === 'team-select') {
         return (
-            <TeamSelector onSelectTeam={(teamId) => {
-                // Team ID maps to Module ID in our new config
-                setActiveModuleId(teamId);
-                setActiveView(MODULE_CONFIG[teamId]?.defaultView || 'overview');
-                setAppState('dashboard');
-            }} />
+            <TeamSelector
+                onSelectTeam={(moduleId) => {
+                    clearAlertFocus();
+                    setSearchQuery('');
+                    setActiveModuleId(moduleId);
+                    setActiveView(MODULE_CONFIG[moduleId]?.defaultView || 'home');
+                    setAppState('dashboard');
+                }}
+            />
         );
     }
-
-
 
     // --- Main Dashboard ---
     return (
@@ -170,7 +380,12 @@ function App() {
             <Sidebar
                 menuStructure={activeModuleConfig.menuStructure}
                 activeView={activeView}
-                onViewChange={setActiveView}
+                moduleId={activeModuleId}
+                activeTimeRange={timeRange}
+                onViewChange={(viewId) => {
+                    clearAlertFocus();
+                    setActiveView(viewId);
+                }}
                 isCollapsed={isSidebarCollapsed}
                 onToggleCollapse={() => setIsSidebarCollapsed(!isSidebarCollapsed)}
             />
@@ -180,11 +395,16 @@ function App() {
                 <Navbar
                     activeTimeRange={timeRange}
                     onTimeChange={setTimeRange}
-                    onSearch={setSearchQuery}
+                    onSearch={(value) => {
+                        clearAlertFocus();
+                        setSearchQuery(value);
+                    }}
                     user={user}
                     activeModuleConfig={activeModuleConfig}
+                    activeView={activeView}
                     onModuleChange={(moduleId) => {
                         if (moduleId !== activeModuleId) {
+                            clearAlertFocus();
                             setActiveModuleId(moduleId);
                             setActiveView(MODULE_CONFIG[moduleId]?.defaultView || 'overview');
                         }
@@ -192,6 +412,7 @@ function App() {
                     onRequestLogout={() => setIsLogoutDialogOpen(true)}
                     isDarkMode={isDarkMode}
                     onToggleTheme={toggleTheme}
+                    onAlertNavigate={handleAlertNavigate}
                 />
 
                 {/* Centered Logout Confirmation Dialog */}
@@ -245,9 +466,9 @@ function App() {
                         <div className="flex-1 overflow-hidden relative p-4 bg-bg-body">
                             <div className="w-full h-full relative overflow-hidden bg-slate-950 rounded-xl shadow-2xl">
                                 <iframe
-                                    key={`${activeModuleId}-${activeView}`}
+                                    key={`${activeModuleId}-${activeView}-${activeDataViewId}-${timeRange}-${searchQuery}-${activeAlertFocus?.query || 'default'}`}
                                     src={getDashboardUrl()}
-                                    className="absolute w-[calc(100%+20px)] h-[calc(100%+80px)] -top-[100px] -left-[10px] border-0 block opacity-100 transition-opacity duration-500"
+                                    className={iframeClassName}
                                     title={`OpenSearch Dashboard - ${activeView}`}
                                     sandbox="allow-scripts allow-same-origin allow-forms allow-popups"
                                 />

@@ -132,13 +132,31 @@ export const MODULE_CONFIG = {
                 items: [
                     { id: 'active-threats', label: 'Active Threats', icon: Zap },
                     { id: 'isolation', label: 'Host Isolation', icon: Monitor },
+                    { id: 'contained-threats', label: 'Contained Threats', icon: Shield },
+                    { id: 'response-center', label: 'Response Center', icon: Bell },
                     { id: 'malware', label: 'Malware Analysis', icon: ShieldAlert },
+                ]
+            },
+            {
+                category: "Automation",
+                items: [
+                    { id: 'playbook-automation', label: 'Playbook Automation', icon: ShieldAlert },
+                    { id: 'detection-pipeline', label: 'Detection Pipeline', icon: Terminal },
+                ]
+            },
+            {
+                category: "Telemetry",
+                items: [
+                    { id: 'collected-artifacts', label: 'Collected Artifacts', icon: Database },
+                    { id: 'client-events', label: 'Client Events', icon: Activity },
+                    { id: 'server-events', label: 'Server Events', icon: Server },
                 ]
             },
             {
                 category: "Forensics",
                 items: [
                     { id: 'process-tree', label: 'Process Tree', icon: Activity },
+                    { id: 'hash-intelligence', label: 'Hash Intelligence', icon: Database },
                     { id: 'file-integrity', label: 'File Integrity', icon: FileText },
                     { id: 'hunting', label: 'Threat Hunting', icon: Target },
                 ]
@@ -181,6 +199,13 @@ export const MODULE_CONFIG = {
                     { id: 'endpoints', label: 'Endpoint Status', icon: Server },
                     { id: 'active-threats', label: 'Active Threats', icon: Zap },
                     { id: 'isolation', label: 'Host Isolation', icon: Monitor },
+                    { id: 'containment-response', label: 'Containment & Response', icon: Shield },
+                    { id: 'automation-ops', label: 'Automation Ops', icon: Bell },
+                    { id: 'detection-health', label: 'Detection Health', icon: Terminal },
+                    { id: 'collected-artifacts', label: 'Collected Artifacts', icon: Database },
+                    { id: 'client-events', label: 'Client Events', icon: Activity },
+                    { id: 'server-events', label: 'Server Events', icon: Server },
+                    { id: 'incident-timeline', label: 'Incident Timeline', icon: Activity },
                     { id: 'hunting', label: 'Threat Hunting', icon: Target },
                     { id: 'pci', label: 'PCI DSS', icon: CreditCard },
                     { id: 'gdpr', label: 'GDPR', icon: Lock },

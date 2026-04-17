@@ -6,15 +6,26 @@ cat <<EOF > /usr/share/nginx/html/env-config.js
 window._env_ = {
   "OPENSEARCH_URL": "${VITE_OPENSEARCH_URL-${OPENSEARCH_URL-}}",
   "OPENSEARCH_DASHBOARDS_URL": "${VITE_OPENSEARCH_DASHBOARDS_URL-${OPENSEARCH_DASHBOARDS_URL-}}",
-  "KAFKA_UI_URL": "${VITE_KAFKA_UI_URL:-http://localhost:9090}"
+  "KAFKA_UI_URL": "${VITE_KAFKA_UI_URL:-http://localhost:9090}",
+  "KEYCLOAK_URL": "${VITE_KEYCLOAK_URL-${KEYCLOAK_URL-}}",
+  "KEYCLOAK_REALM": "${VITE_KEYCLOAK_REALM-${KEYCLOAK_REALM-master}}",
+  "KEYCLOAK_CLIENT_ID": "${VITE_KEYCLOAK_CLIENT_ID-${KEYCLOAK_CLIENT_ID-security-admin-console}}",
+  "KEYCLOAK_REDIRECT_URI": "${VITE_KEYCLOAK_REDIRECT_URI-${KEYCLOAK_REDIRECT_URI-}}",
+  "KEYCLOAK_LOGOUT_REDIRECT_URI": "${VITE_KEYCLOAK_LOGOUT_REDIRECT_URI-${KEYCLOAK_LOGOUT_REDIRECT_URI-}}"
 };
 EOF
 
 OPENSEARCH_PROXY_TARGET="${OPENSEARCH_PROXY_TARGET:-http://opensearch:9200}"
 KUBERNETES_PROXY_TARGET="${KUBERNETES_PROXY_TARGET:-http://host.docker.internal:8001}"
-DASHBOARDS_PROXY_PATH="/api/v1/namespaces/logging/services/http:opensearch-dashboards:5601/proxy"
+DASHBOARDS_PROXY_TARGET="${DASHBOARDS_PROXY_TARGET:-http://dashboards:5601}"
+DASHBOARDS_PROXY_PATH="${DASHBOARDS_PROXY_PATH-}"
 KUBERNETES_AUTH_DIRECTIVE=""
 KUBERNETES_SSL_DIRECTIVES="proxy_ssl_verify off;"
+DASHBOARDS_REWRITE_DIRECTIVE=""
+
+if [ -n "${DASHBOARDS_PROXY_PATH}" ]; then
+  DASHBOARDS_REWRITE_DIRECTIVE="rewrite ^(.*)$ ${DASHBOARDS_PROXY_PATH}\$1 break;"
+fi
 
 if [ -n "${KUBERNETES_PROXY_TOKEN:-}" ]; then
   KUBERNETES_AUTH_DIRECTIVE="proxy_set_header Authorization \"Bearer ${KUBERNETES_PROXY_TOKEN}\";"
@@ -105,8 +116,8 @@ server {
     }
 
     location /app/ {
-        set \$backend "${KUBERNETES_PROXY_TARGET}";
-        rewrite ^(.*)$ ${DASHBOARDS_PROXY_PATH}\$1 break;
+        set \$backend "${DASHBOARDS_PROXY_TARGET}";
+        ${DASHBOARDS_REWRITE_DIRECTIVE}
         proxy_pass \$backend;
         proxy_http_version 1.1;
         proxy_set_header Host \$host;
@@ -118,8 +129,8 @@ server {
     }
 
     location = /bootstrap.js {
-        set \$backend "${KUBERNETES_PROXY_TARGET}";
-        rewrite ^(.*)$ ${DASHBOARDS_PROXY_PATH}\$1 break;
+        set \$backend "${DASHBOARDS_PROXY_TARGET}";
+        ${DASHBOARDS_REWRITE_DIRECTIVE}
         proxy_pass \$backend;
         proxy_http_version 1.1;
         proxy_set_header Host \$host;
@@ -131,8 +142,8 @@ server {
     }
 
     location /ui/ {
-        set \$backend "${KUBERNETES_PROXY_TARGET}";
-        rewrite ^(.*)$ ${DASHBOARDS_PROXY_PATH}\$1 break;
+        set \$backend "${DASHBOARDS_PROXY_TARGET}";
+        ${DASHBOARDS_REWRITE_DIRECTIVE}
         proxy_pass \$backend;
         proxy_http_version 1.1;
         proxy_set_header Host \$host;
@@ -144,8 +155,8 @@ server {
     }
 
     location /translations/ {
-        set \$backend "${KUBERNETES_PROXY_TARGET}";
-        rewrite ^(.*)$ ${DASHBOARDS_PROXY_PATH}\$1 break;
+        set \$backend "${DASHBOARDS_PROXY_TARGET}";
+        ${DASHBOARDS_REWRITE_DIRECTIVE}
         proxy_pass \$backend;
         proxy_http_version 1.1;
         proxy_set_header Host \$host;
@@ -157,8 +168,8 @@ server {
     }
 
     location /node_modules/ {
-        set \$backend "${KUBERNETES_PROXY_TARGET}";
-        rewrite ^(.*)$ ${DASHBOARDS_PROXY_PATH}\$1 break;
+        set \$backend "${DASHBOARDS_PROXY_TARGET}";
+        ${DASHBOARDS_REWRITE_DIRECTIVE}
         proxy_pass \$backend;
         proxy_http_version 1.1;
         proxy_set_header Host \$host;
@@ -170,8 +181,8 @@ server {
     }
 
     location /internal/ {
-        set \$backend "${KUBERNETES_PROXY_TARGET}";
-        rewrite ^(.*)$ ${DASHBOARDS_PROXY_PATH}\$1 break;
+        set \$backend "${DASHBOARDS_PROXY_TARGET}";
+        ${DASHBOARDS_REWRITE_DIRECTIVE}
         proxy_pass \$backend;
         proxy_http_version 1.1;
         proxy_set_header Host \$host;
@@ -183,8 +194,8 @@ server {
     }
 
     location /goto/ {
-        set \$backend "${KUBERNETES_PROXY_TARGET}";
-        rewrite ^(.*)$ ${DASHBOARDS_PROXY_PATH}\$1 break;
+        set \$backend "${DASHBOARDS_PROXY_TARGET}";
+        ${DASHBOARDS_REWRITE_DIRECTIVE}
         proxy_pass \$backend;
         proxy_http_version 1.1;
         proxy_set_header Host \$host;
@@ -196,8 +207,8 @@ server {
     }
 
     location /api/ {
-        set \$backend "${KUBERNETES_PROXY_TARGET}";
-        rewrite ^(.*)$ ${DASHBOARDS_PROXY_PATH}\$1 break;
+        set \$backend "${DASHBOARDS_PROXY_TARGET}";
+        ${DASHBOARDS_REWRITE_DIRECTIVE}
         proxy_pass \$backend;
         proxy_http_version 1.1;
         proxy_set_header Host \$host;
@@ -209,8 +220,8 @@ server {
     }
 
     location ~ ^/[0-9]+/ {
-        set \$backend "${KUBERNETES_PROXY_TARGET}";
-        rewrite ^(.*)$ ${DASHBOARDS_PROXY_PATH}\$1 break;
+        set \$backend "${DASHBOARDS_PROXY_TARGET}";
+        ${DASHBOARDS_REWRITE_DIRECTIVE}
         proxy_pass \$backend;
         proxy_http_version 1.1;
         proxy_set_header Host \$host;

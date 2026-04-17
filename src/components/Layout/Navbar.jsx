@@ -1,12 +1,17 @@
 import React from 'react';
 import { Search, LogOut } from 'lucide-react';
 import clsx from 'clsx';
+import { AlertCenter } from './AlertCenter';
 
-export function Navbar({ activeTimeRange, onTimeChange, onSearch, user, onRequestLogout, activeModuleConfig, onModuleChange, isDarkMode, onToggleTheme }) {
+export function Navbar({ activeTimeRange, onTimeChange, onSearch, user, onRequestLogout, activeModuleConfig, activeView, onModuleChange, isDarkMode, onToggleTheme, onAlertNavigate }) {
 
     const ranges = ['15m', '1h', '24h', '7d'];
     const displayName = user || "Admin User";
     const initials = displayName.substring(0, 2).toUpperCase();
+    const activeViewLabel = activeModuleConfig?.menuStructure
+        ?.flatMap((group) => group.items || [])
+        ?.find((item) => item.id === activeView)
+        ?.label || activeModuleConfig?.title || 'Current View';
 
     // Mock Global Threat Level
     const threatLevel = "High"; // can be dynamic
@@ -71,6 +76,14 @@ export function Navbar({ activeTimeRange, onTimeChange, onSearch, user, onReques
                     )}
                 </button>
 
+                <AlertCenter
+                    activeTimeRange={activeTimeRange}
+                    moduleId={activeModuleConfig?.id}
+                    viewId={activeView}
+                    moduleTitle={activeModuleConfig?.title}
+                    viewLabel={activeViewLabel}
+                    onNavigate={onAlertNavigate}
+                />
 
                 <div className="flex items-center gap-3">
                     <div className="text-right hidden md:block">
